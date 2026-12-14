@@ -128,7 +128,15 @@ input:focus,textarea:focus{outline:0;border-bottom-color:var(--rosa-hondo)}
 #menu button{flex:1;max-width:100px;padding:9px 0;border-radius:40px;color:var(--gris);font-size:15px}
 #menu button[aria-current]{background:var(--rubor);color:var(--rosa-hondo);font-weight:500}
 body.escribiendo #menu{display:none}
-#aviso{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--abajo) + 80px);background:var(--tinta);color:#fff;
+#puerta{position:fixed;inset:0;z-index:6;background:var(--papel);display:flex;align-items:center;justify-content:center;padding:32px;text-align:center}
+#puerta[hidden]{display:none}
+#puerta form{width:100%;max-width:300px}
+#puerta h1{font-size:46px;margin-bottom:28px}
+#puerta input{text-align:center}
+#puerta label{color:var(--gris)}
+.clave{margin-top:26px}
+.clave .fila input{flex:1}
+#aviso{z-index:7;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--abajo) + 80px);background:var(--tinta);color:#fff;
   padding:9px 18px;border-radius:40px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;white-space:nowrap}
 #aviso.ver{opacity:1}
 @media (prefers-reduced-motion:reduce){#aviso{transition:none}}

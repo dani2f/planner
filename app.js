@@ -67,7 +67,7 @@ const rangoSemana = () => {
 
 const GOTA = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 2C8 10 3 15 3 21a9 9 0 0 0 18 0c0-6-5-11-9-19z"/></svg>`;
 
-/* Chibis: llegan en un archivo aparte que se importa en «Yo» y solo viven en este móvil.
+/* Chibis: van cifrados en chibis.enc y solo se abren con la clave.
    Se compran con monedas: 1 por tarea completada, con un máximo al día para que cada uno cueste meses. */
 const CLAVE_CHIBIS = "planner-chibis";
 let chibis = [];
@@ -135,31 +135,50 @@ function chibi() {
 
 function coleccion() {
   const tengo = monedas();
-  return `<h2>Mis chibis</h2>` + (chibis.length ? `<p><b>Tienes ${enMonedas(tengo)}</b></p><p class="nota">Ganas 1 por cada tarea del día completada, hasta ${MAX_DIA} al día. Elige a quién desbloquear con ellas. Los que tengas van rotando, salvo que dejes uno fijo.</p><div class="coleccion">` +
+  if (!chibis.length) return `<form class="clave"><label for="clave-yo">¿Tienes una clave?</label><div class="fila"><input type="text" id="clave-yo" autocapitalize="none" autocomplete="off" autocorrect="off"><button type="submit" class="enlace">Usar</button></div></form>`;
+  return `<h2>Mis chibis</h2><p><b>Tienes ${enMonedas(tengo)}</b></p><p class="nota">Ganas 1 por cada tarea del día completada, hasta ${MAX_DIA} al día. Elige a quién desbloquear con ellas. Los que tengas van rotando, salvo que dejes uno fijo.</p><div class="coleccion">` +
     chibis.map(c => abierto(c)
       ? `<div class="carta"><img src="${esc(c.img)}" alt=""><h3>${esc(c.nombre)}</h3>
           <button type="button" class="ficha" data-sale="${c.id}" aria-pressed="${!datos[`c:${c.id}:oculto`]}">que salga</button>
           <button type="button" class="ficha" data-fijo="${c.id}" aria-pressed="${datos.fijo === c.id}">siempre</button></div>`
       : `<div class="carta cerrada"><span aria-hidden="true">?</span><h3>${esc(c.nombre)}</h3>
           <button type="button" class="ficha" data-comprar="${c.id}" ${tengo < c.precio ? "disabled" : ""}>${enMonedas(c.precio)}</button>
-          ${tengo < c.precio ? `<p>te faltan ${c.precio - tengo}</p>` : ""}</div>`).join("") + `</div>`
-    : `<p class="nota">Todavía no hay ninguno. Añade el archivo de chibis que te hayan pasado.</p>`) +
-    `<label class="boton suave" style="text-align:center;cursor:pointer">${chibis.length ? "Actualizar chibis" : "Añadir chibis"}<input type="file" id="paquete" accept=".json,application/json" hidden></label>`;
+          ${tengo < c.precio ? `<p>te faltan ${c.precio - tengo}</p>` : ""}</div>`).join("") + `</div>`;
 }
 
-async function anadirChibis(archivo) {
+const CLAVE_PASE = "planner-clave", CLAVE_PUERTA = "planner-puerta";
+const paqueteValido = p => p?.planner_chibis === 1 && Array.isArray(p.chibis) && p.chibis.every(c =>
+  /^[a-z0-9-]+$/.test(c?.id) && typeof c.nombre === "string" && /^data:image\/[a-z+.-]+;base64,/.test(c.img) &&
+  Number.isInteger(c.precio) && c.precio >= 0 && Array.isArray(c.frases) && c.frases.every(f => typeof f === "string"));
+
+/* devuelve true si la clave abre el paquete; lanza error si no se ha podido descargar */
+async function abrirChibis(clave) {
+  const r = await fetch("chibis.enc");
+  if (!r.ok) throw new Error(r.status);
+  const b = new Uint8Array(await r.arrayBuffer());
+  const texto = clave.trim().toLowerCase();
   let p;
-  try { p = JSON.parse(await archivo.text()); } catch { p = null; }
-  const vale = p?.planner_chibis === 1 && Array.isArray(p.chibis) && p.chibis.every(c =>
-    /^[a-z0-9-]+$/.test(c?.id) && typeof c.nombre === "string" && /^data:image\/[a-z+.-]+;base64,/.test(c.img) &&
-    Number.isInteger(c.precio) && c.precio >= 0 && Array.isArray(c.frases) && c.frases.every(f => typeof f === "string"));
-  if (!vale) return avisar("Ese archivo no es de chibis");
-  try { localStorage.setItem(CLAVE_CHIBIS, JSON.stringify(p.chibis)); }
-  catch { return avisar("No hay sitio para guardar los chibis"); }
+  try {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(texto), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: b.slice(0, 16), iterations: 600000}, base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+    p = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: b.slice(16, 28)}, k, b.slice(28))));
+  } catch { return false; }
+  if (!paqueteValido(p)) return false;
   chibis = p.chibis;
-  avisar("Chibis añadidos");
-  desbloquear(); pintar(false);
+  localStorage.setItem(CLAVE_CHIBIS, JSON.stringify(chibis));
+  localStorage.setItem(CLAVE_PASE, texto);
+  return true;
 }
+
+async function probarClave(campo) {
+  if (!campo.value.trim()) return;
+  let vale;
+  try { vale = await abrirChibis(campo.value); }
+  catch { return avisar("Sin conexión: prueba cuando tengas internet"); }
+  if (!vale) return avisar("Esa clave no es");
+  cerrarPuerta(); campo.blur(); desbloquear(); pintar();
+}
+function cerrarPuerta() { localStorage.setItem(CLAVE_PUERTA, "1"); $("#puerta").hidden = true; }
 
 const vistas = {
   dia() {
@@ -328,13 +347,16 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => {
   const f = e.target.files?.[0];
   if (e.target.id === "recuperar" && f) recuperar(f);
-  if (e.target.id === "paquete" && f) anadirChibis(f);
   if (e.target.matches(".marca")) {
     const antes = +e.target.dataset.antes;
     if (chibis.length && ganadas() > antes) avisar("+1 moneda");
   }
 });
-document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[type=text]")) e.target.blur(); });
+document.addEventListener("submit", e => {
+  e.preventDefault();
+  if (e.target.matches(".clave")) probarClave(e.target.querySelector("input"));
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[type=text]") && !e.target.closest(".clave")) e.target.blur(); });
 /* con el teclado abierto, el menú estorba */
 document.addEventListener("focusin", e => { if (e.target.matches("input[type=text],textarea")) document.body.classList.add("escribiendo"); });
 document.addEventListener("focusout", () => setTimeout(() => {
@@ -369,6 +391,7 @@ document.addEventListener("click", e => {
     $("#recado").textContent = r[++turno % r.length];
     b.classList.remove("salta"); void b.offsetWidth; b.classList.add("salta");
   }
+  else if ("sinclave" in d) cerrarPuerta();
   else if ("ayer" in d) traerAyer();
   else if ("copia" in d) copiar();
 });
@@ -382,5 +405,14 @@ document.addEventListener("visibilitychange", () => {
 });
 
 pintar();
+$("#puerta").hidden = !!(chibis.length || localStorage.getItem(CLAVE_PUERTA));
+/* si ya puso la clave, recoger en silencio los chibis nuevos */
+const pase = localStorage.getItem(CLAVE_PASE);
+if (pase) {
+  const antes = JSON.stringify(chibis);
+  abrirChibis(pase).then(vale => {
+    if (vale && JSON.stringify(chibis) !== antes && !document.body.classList.contains("escribiendo")) { desbloquear(); pintar(false); }
+  }).catch(() => {});
+}
 navigator.storage?.persist?.();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

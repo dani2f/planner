@@ -68,31 +68,42 @@ const rangoSemana = () => {
 const GOTA = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 2C8 10 3 15 3 21a9 9 0 0 0 18 0c0-6-5-11-9-19z"/></svg>`;
 
 /* Chibis: llegan en un archivo aparte que se importa en «Yo» y solo viven en este móvil.
-   Cada uno se desbloquea cuando pasan sus días Y se han completado sus tareas. */
+   Se compran con monedas: 1 por tarea completada, con un máximo al día para que cada uno cueste meses. */
 const CLAVE_CHIBIS = "planner-chibis";
 let chibis = [];
 try { chibis = JSON.parse(localStorage.getItem(CLAVE_CHIBIS)) || []; } catch { chibis = []; }
 
-function diasUsando() {
-  if (!datos.inicio) guardar("inicio", iso(hoy()));
-  return Math.max(0, Math.round((hoy() - deIso(datos.inicio)) / 864e5));
+const MAX_DIA = 3;
+function ganadas() {
+  const porDia = {};
+  for (const k in datos) if (/^d:[\d-]+:t\d+:ok$/.test(k) && datos[k.slice(0, -3)]) porDia[k.slice(2, 12)] = (porDia[k.slice(2, 12)] || 0) + 1;
+  return Object.values(porDia).reduce((suma, n) => suma + Math.min(n, MAX_DIA), 0);
 }
-const tareasHechas = () => Object.keys(datos).filter(k => /^d:[\d-]+:t\d+:ok$/.test(k) && datos[k.slice(0, -3)]).length;
+const gastadas = () => Object.keys(datos).filter(k => /^c:.+:pagado$/.test(k)).reduce((suma, k) => suma + datos[k], 0);
+const monedas = () => Math.max(0, ganadas() - gastadas());
 const abierto = c => !!datos[`c:${c.id}:abierto`];
+const enMonedas = n => `${n} ${n === 1 ? "moneda" : "monedas"}`;
 
+/* los que valen 0 vienen abiertos */
 function desbloquear() {
-  const dias = diasUsando(), hechas = tareasHechas();
-  for (const c of chibis) if (!abierto(c) && dias >= c.dias && hechas >= c.tareas) {
-    guardar(`c:${c.id}:abierto`, iso(hoy()));
-    if (c.dias || c.tareas) avisar(`¡Has desbloqueado a ${c.nombre}!`);
-  }
+  for (const c of chibis) if (!abierto(c) && c.precio === 0) guardar(`c:${c.id}:abierto`, iso(hoy()));
+}
+function comprar(id) {
+  const c = chibis.find(x => x.id === id);
+  if (!c || abierto(c) || monedas() < c.precio) return;
+  if (!confirm(`¿Desbloquear a ${c.nombre} por ${enMonedas(c.precio)}?`)) return;
+  guardar(`c:${id}:pagado`, c.precio);
+  guardar(`c:${id}:abierto`, iso(hoy()));
+  pintar(false); avisar(`¡Has desbloqueado a ${c.nombre}!`);
 }
 /* quién sale hoy: el fijo; si no, el recién desbloqueado; si no, van rotando por días */
 function deHoy() {
   const pueden = chibis.filter(c => abierto(c) && !datos[`c:${c.id}:oculto`]);
+  if (!pueden.length) return;
+  const desde = deIso(datos[`c:${pueden[0].id}:abierto`]);
   return pueden.find(c => c.id === datos.fijo)
-    || pueden.findLast(c => (c.dias || c.tareas) && datos[`c:${c.id}:abierto`] === iso(hoy()))
-    || pueden[Math.round(hoy() / 864e5) % pueden.length];
+    || pueden.findLast(c => c.precio && datos[`c:${c.id}:abierto`] === iso(hoy()))
+    || pueden[Math.max(0, Math.round((hoy() - desde) / 864e5)) % pueden.length];
 }
 
 let turno = 0;
@@ -123,15 +134,15 @@ function chibi() {
 }
 
 function coleccion() {
-  const dias = diasUsando(), hechas = tareasHechas();
-  const falta = c => [[c.dias - dias, "día", "días"], [c.tareas - hechas, "tarea", "tareas"]]
-    .filter(([n]) => n > 0).map(([n, uno, varios]) => `${n} ${n === 1 ? uno : varios}`).join(" y ");
-  return `<h2>Mis chibis</h2>` + (chibis.length ? `<p class="nota">Se desbloquean con el tiempo y completando tareas. Van rotando cada día, salvo que dejes uno fijo.</p><div class="coleccion">` +
+  const tengo = monedas();
+  return `<h2>Mis chibis</h2>` + (chibis.length ? `<p><b>Tienes ${enMonedas(tengo)}</b></p><p class="nota">Ganas 1 por cada tarea del día completada, hasta ${MAX_DIA} al día. Elige a quién desbloquear con ellas. Los que tengas van rotando, salvo que dejes uno fijo.</p><div class="coleccion">` +
     chibis.map(c => abierto(c)
       ? `<div class="carta"><img src="${esc(c.img)}" alt=""><h3>${esc(c.nombre)}</h3>
           <button type="button" class="ficha" data-sale="${c.id}" aria-pressed="${!datos[`c:${c.id}:oculto`]}">que salga</button>
           <button type="button" class="ficha" data-fijo="${c.id}" aria-pressed="${datos.fijo === c.id}">siempre</button></div>`
-      : `<div class="carta cerrada"><span aria-hidden="true">?</span><p>Faltan ${falta(c) || "muy poco"}</p></div>`).join("") + `</div>`
+      : `<div class="carta cerrada"><span aria-hidden="true">?</span><h3>${esc(c.nombre)}</h3>
+          <button type="button" class="ficha" data-comprar="${c.id}" ${tengo < c.precio ? "disabled" : ""}>${enMonedas(c.precio)}</button>
+          ${tengo < c.precio ? `<p>te faltan ${c.precio - tengo}</p>` : ""}</div>`).join("") + `</div>`
     : `<p class="nota">Todavía no hay ninguno. Añade el archivo de chibis que te hayan pasado.</p>`) +
     `<label class="boton suave" style="text-align:center;cursor:pointer">${chibis.length ? "Actualizar chibis" : "Añadir chibis"}<input type="file" id="paquete" accept=".json,application/json" hidden></label>`;
 }
@@ -141,7 +152,7 @@ async function anadirChibis(archivo) {
   try { p = JSON.parse(await archivo.text()); } catch { p = null; }
   const vale = p?.planner_chibis === 1 && Array.isArray(p.chibis) && p.chibis.every(c =>
     /^[a-z0-9-]+$/.test(c?.id) && typeof c.nombre === "string" && /^data:image\/[a-z+.-]+;base64,/.test(c.img) &&
-    Number.isFinite(c.dias) && Number.isFinite(c.tareas) && Array.isArray(c.frases) && c.frases.every(f => typeof f === "string"));
+    Number.isInteger(c.precio) && c.precio >= 0 && Array.isArray(c.frases) && c.frases.every(f => typeof f === "string"));
   if (!vale) return avisar("Ese archivo no es de chibis");
   try { localStorage.setItem(CLAVE_CHIBIS, JSON.stringify(p.chibis)); }
   catch { return avisar("No hay sitio para guardar los chibis"); }
@@ -310,6 +321,7 @@ async function recuperar(archivo) {
 document.addEventListener("input", e => {
   const t = e.target, k = t.dataset.k;
   if (!k) return;
+  if (t.type === "checkbox") t.dataset.antes = ganadas();
   guardar(k, t.type === "checkbox" ? t.checked : t.value);
   if (t.tagName === "TEXTAREA") crecer(t);
 });
@@ -317,12 +329,14 @@ document.addEventListener("change", e => {
   const f = e.target.files?.[0];
   if (e.target.id === "recuperar" && f) recuperar(f);
   if (e.target.id === "paquete" && f) anadirChibis(f);
-  /* marcar una tarea puede desbloquear un chibi */
-  if (e.target.matches(".marca")) desbloquear();
+  if (e.target.matches(".marca")) {
+    const antes = +e.target.dataset.antes;
+    if (chibis.length && ganadas() > antes) avisar("+1 moneda");
+  }
 });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[type=text]")) e.target.blur(); });
 /* con el teclado abierto, el menú estorba */
-document.addEventListener("focusin", e => document.body.classList.toggle("escribiendo", e.target.matches("input[type=text],textarea")));
+document.addEventListener("focusin", e => { if (e.target.matches("input[type=text],textarea")) document.body.classList.add("escribiendo"); });
 document.addEventListener("focusout", () => setTimeout(() => {
   if (!document.activeElement?.matches("input[type=text],textarea")) document.body.classList.remove("escribiendo");
 }, 100));
@@ -347,6 +361,7 @@ document.addEventListener("click", e => {
     caja.insertAdjacentHTML("beforeend", tarea(d.mas + caja.children.length, d.et));
     caja.lastElementChild.querySelector("input[type=text]").focus();
   }
+  else if (d.comprar) comprar(d.comprar);
   else if (d.sale) { const k = `c:${d.sale}:oculto`; guardar(k, !datos[k]); if (datos[k] && datos.fijo === d.sale) guardar("fijo", ""); pintar(false); }
   else if (d.fijo) { guardar("fijo", datos.fijo === d.fijo ? "" : d.fijo); if (datos.fijo) guardar(`c:${d.fijo}:oculto`, ""); pintar(false); }
   else if ("chibi" in d) {

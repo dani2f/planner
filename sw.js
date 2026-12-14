@@ -1,5 +1,5 @@
 // Guarda la app en el móvil para que funcione sin conexión. Subir VERSION al cambiar algo.
-const VERSION = "planner-5";
+const VERSION = "planner-6";
 const ARCHIVOS = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "chibis.enc", "icono-180.png", "icono-512.png",
   "fonts/italiana-latin-400-normal.woff2", "fonts/jost-latin-300-normal.woff2", "fonts/jost-latin-400-normal.woff2",
   "fonts/jost-latin-500-normal.woff2", "fonts/caveat-latin-500-normal.woff2"];

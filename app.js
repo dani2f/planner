@@ -73,7 +73,7 @@ const CLAVE_CHIBIS = "planner-chibis";
 let chibis = [];
 try { chibis = JSON.parse(localStorage.getItem(CLAVE_CHIBIS)) || []; } catch { chibis = []; }
 
-const MAX_DIA = 3;
+const MAX_DIA = 5;
 function ganadas() {
   const porDia = {};
   for (const k in datos) if (/^d:[\d-]+:t\d+:ok$/.test(k) && datos[k.slice(0, -3)]) porDia[k.slice(2, 12)] = (porDia[k.slice(2, 12)] || 0) + 1;

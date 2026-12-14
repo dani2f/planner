@@ -67,6 +67,89 @@ const rangoSemana = () => {
 
 const GOTA = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 2C8 10 3 15 3 21a9 9 0 0 0 18 0c0-6-5-11-9-19z"/></svg>`;
 
+/* Chibis: llegan en un archivo aparte que se importa en «Yo» y solo viven en este móvil.
+   Cada uno se desbloquea cuando pasan sus días Y se han completado sus tareas. */
+const CLAVE_CHIBIS = "planner-chibis";
+let chibis = [];
+try { chibis = JSON.parse(localStorage.getItem(CLAVE_CHIBIS)) || []; } catch { chibis = []; }
+
+function diasUsando() {
+  if (!datos.inicio) guardar("inicio", iso(hoy()));
+  return Math.max(0, Math.round((hoy() - deIso(datos.inicio)) / 864e5));
+}
+const tareasHechas = () => Object.keys(datos).filter(k => /^d:[\d-]+:t\d+:ok$/.test(k) && datos[k.slice(0, -3)]).length;
+const abierto = c => !!datos[`c:${c.id}:abierto`];
+
+function desbloquear() {
+  const dias = diasUsando(), hechas = tareasHechas();
+  for (const c of chibis) if (!abierto(c) && dias >= c.dias && hechas >= c.tareas) {
+    guardar(`c:${c.id}:abierto`, iso(hoy()));
+    if (c.dias || c.tareas) avisar(`¡Has desbloqueado a ${c.nombre}!`);
+  }
+}
+/* quién sale hoy: el fijo; si no, el recién desbloqueado; si no, van rotando por días */
+function deHoy() {
+  const pueden = chibis.filter(c => abierto(c) && !datos[`c:${c.id}:oculto`]);
+  return pueden.find(c => c.id === datos.fijo)
+    || pueden.findLast(c => (c.dias || c.tareas) && datos[`c:${c.id}:abierto`] === iso(hoy()))
+    || pueden[Math.round(hoy() / 864e5) % pueden.length];
+}
+
+let turno = 0;
+function recados(c, ahora = new Date()) {
+  const d = hoy(), p = `d:${iso(d)}:`, h = ahora.getHours(), r = [];
+  for (const [dia, cuando] of [[d, "Hoy"], [mas(d, 1), "Mañana"]]) {
+    const y = `y:${dia.getFullYear()}-${dia.getMonth()}:`;
+    for (let i = 0; i < filas(y, 0); i++)
+      if (datos[y+i] && parseInt(datos[y+i+":dia"], 10) === dia.getDate()) r.push(`${cuando} toca: ${datos[y+i]}`);
+  }
+  for (let t = h; t <= Math.min(h + 2, 21); t++) if (datos[p+"h"+t]) r.push(`A las ${t}:00 tienes: ${datos[p+"h"+t]}`);
+  for (let i = 0; i < filas("r:", 0); i++) if (datos["r:"+i]) r.push(`Acuérdate: ${datos["r:"+i]}`);
+  const quedan = [];
+  for (let i = 0; i < filas(p+"t", 0); i++) if (datos[p+"t"+i] && !datos[p+"t"+i+":ok"]) quedan.push(datos[p+"t"+i]);
+  if (quedan.length) r.push(quedan.length === 1 ? `Solo te queda: ${quedan[0]}. ¡Tú puedes!` : `Te quedan ${quedan.length} cosas. Empieza por: ${quedan[0]}`);
+  const agua = +datos[p+"agua"] || 0;
+  if (agua < 8) r.push(agua ? `Llevas ${agua} de 8 vasos. ¿Otro traguito?` : "¿Ya has bebido agua? Venga, un vasito");
+  if (h >= 14 && h < 17 && !datos[p+"comida"]) r.push("¿Has comido ya? No te lo saltes");
+  if (h >= 21 && !datos[p+"gracias"]) r.push("Antes de dormir, apunta algo bueno de hoy");
+  r.push(...c.frases);
+  return r;
+}
+function chibi() {
+  const c = deHoy();
+  if (!c) return "";
+  const r = recados(c);
+  return `<button type="button" class="chibi" data-chibi aria-label="${esc(c.nombre)}: ver otro recado"><img src="${esc(c.img)}" alt=""><span class="globo" aria-live="polite"><span id="recado">${esc(r[turno % r.length] ?? "Hola")}</span><small>${esc(c.nombre)}</small></span></button>`;
+}
+
+function coleccion() {
+  const dias = diasUsando(), hechas = tareasHechas();
+  const falta = c => [[c.dias - dias, "día", "días"], [c.tareas - hechas, "tarea", "tareas"]]
+    .filter(([n]) => n > 0).map(([n, uno, varios]) => `${n} ${n === 1 ? uno : varios}`).join(" y ");
+  return `<h2>Mis chibis</h2>` + (chibis.length ? `<p class="nota">Se desbloquean con el tiempo y completando tareas. Van rotando cada día, salvo que dejes uno fijo.</p><div class="coleccion">` +
+    chibis.map(c => abierto(c)
+      ? `<div class="carta"><img src="${esc(c.img)}" alt=""><h3>${esc(c.nombre)}</h3>
+          <button type="button" class="ficha" data-sale="${c.id}" aria-pressed="${!datos[`c:${c.id}:oculto`]}">que salga</button>
+          <button type="button" class="ficha" data-fijo="${c.id}" aria-pressed="${datos.fijo === c.id}">siempre</button></div>`
+      : `<div class="carta cerrada"><span aria-hidden="true">?</span><p>Faltan ${falta(c) || "muy poco"}</p></div>`).join("") + `</div>`
+    : `<p class="nota">Todavía no hay ninguno. Añade el archivo de chibis que te hayan pasado.</p>`) +
+    `<label class="boton suave" style="text-align:center;cursor:pointer">${chibis.length ? "Actualizar chibis" : "Añadir chibis"}<input type="file" id="paquete" accept=".json,application/json" hidden></label>`;
+}
+
+async function anadirChibis(archivo) {
+  let p;
+  try { p = JSON.parse(await archivo.text()); } catch { p = null; }
+  const vale = p?.planner_chibis === 1 && Array.isArray(p.chibis) && p.chibis.every(c =>
+    /^[a-z0-9-]+$/.test(c?.id) && typeof c.nombre === "string" && /^data:image\/[a-z+.-]+;base64,/.test(c.img) &&
+    Number.isFinite(c.dias) && Number.isFinite(c.tareas) && Array.isArray(c.frases) && c.frases.every(f => typeof f === "string"));
+  if (!vale) return avisar("Ese archivo no es de chibis");
+  try { localStorage.setItem(CLAVE_CHIBIS, JSON.stringify(p.chibis)); }
+  catch { return avisar("No hay sitio para guardar los chibis"); }
+  chibis = p.chibis;
+  avisar("Chibis añadidos");
+  desbloquear(); pintar(false);
+}
+
 const vistas = {
   dia() {
     const f = iso(fecha), p = `d:${f}:`;
@@ -75,7 +158,7 @@ const vistas = {
     const agua = +datos[p+"agua"] || 0;
     const horas = Array.from({length: 15}, (_, i) => i + 7);
     return [
-      `<div class="titulo"><span class="num">${fecha.getDate()}</span><div><h1>${cap(DIAS[diaSemana(fecha)])}</h1><p>${saludo}</p></div></div>` + flechas(tira(), "Día"),
+      `<div class="titulo"><span class="num">${fecha.getDate()}</span><div><h1>${cap(DIAS[diaSemana(fecha)])}</h1><p>${saludo}</p></div></div>` + flechas(tira(), "Día") + (f === iso(hoy()) ? chibi() : ""),
       campo(p+"gracias", "Hoy agradezco", "algo pequeño también vale") +
       campo(p+"meta", "Mi objetivo del día", "si solo hago una cosa…") +
       `<h2>Por hacer</h2>` + lista(p+"t", 5, "Tarea") +
@@ -156,6 +239,9 @@ const vistas = {
     return [
       titulo("Mi rincón", "tus cosas se quedan en este móvil"),
       campo("nombre", "¿Cómo te llamas?", "para saludarte") +
+      coleccion() +
+      `<h2>Que mi chibi me recuerde</h2><p class="nota">Lo que escribas aquí te lo dirá en la pantalla de hoy.</p>` +
+      Array.from({length: filas("r:", 3)}, (_, i) => `<div class="fila">${linea("r:"+i, 'aria-label="Recordatorio"')}</div>`).join("") +
       (instalada ? "" : `<h2>Ponla en tu pantalla de inicio</h2><ol class="pasos"><li>Abre esta página en Safari.</li><li>Toca el botón de compartir.</li><li>Elige «Añadir a pantalla de inicio».</li></ol><p class="nota">Hazlo antes de empezar a escribir: la app instalada guarda sus datos aparte de Safari.</p>`) +
       `<h2>Copia de seguridad</h2><p class="nota">Si borras la app o cambias de móvil, se pierde lo escrito. Guarda una copia de vez en cuando, por ejemplo en Archivos o iCloud.</p>` +
       `<button type="button" class="boton" data-copia>Guardar copia</button>` +
@@ -166,6 +252,7 @@ const vistas = {
 
 function crecer(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
 function pintar(arriba = true) {
+  desbloquear();
   const y = scrollY;
   const [cab, cuerpo] = vistas[pestana]();
   $("#cabecera").innerHTML = cab;
@@ -212,7 +299,7 @@ async function recuperar(archivo) {
   let copia;
   try { copia = JSON.parse(await archivo.text()); } catch { copia = null; }
   const vale = copia && typeof copia === "object" && !Array.isArray(copia) &&
-    Object.keys(copia).every(k => k === "nombre" || /^[dwmy]:[^"<>]+$/.test(k));
+    Object.keys(copia).every(k => /^(nombre|inicio|fijo|[dwmyrc]:[^"<>]+)$/.test(k));
   if (!vale) return avisar("Ese archivo no es una copia del planner");
   if (!confirm("La copia sustituirá lo que hay ahora en el planner. ¿Seguir?")) return;
   datos = copia;
@@ -226,7 +313,13 @@ document.addEventListener("input", e => {
   guardar(k, t.type === "checkbox" ? t.checked : t.value);
   if (t.tagName === "TEXTAREA") crecer(t);
 });
-document.addEventListener("change", e => { if (e.target.id === "recuperar" && e.target.files[0]) recuperar(e.target.files[0]); });
+document.addEventListener("change", e => {
+  const f = e.target.files?.[0];
+  if (e.target.id === "recuperar" && f) recuperar(f);
+  if (e.target.id === "paquete" && f) anadirChibis(f);
+  /* marcar una tarea puede desbloquear un chibi */
+  if (e.target.matches(".marca")) desbloquear();
+});
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[type=text]")) e.target.blur(); });
 /* con el teclado abierto, el menú estorba */
 document.addEventListener("focusin", e => document.body.classList.toggle("escribiendo", e.target.matches("input[type=text],textarea")));
@@ -253,6 +346,13 @@ document.addEventListener("click", e => {
     const caja = document.getElementById("l-" + d.mas);
     caja.insertAdjacentHTML("beforeend", tarea(d.mas + caja.children.length, d.et));
     caja.lastElementChild.querySelector("input[type=text]").focus();
+  }
+  else if (d.sale) { const k = `c:${d.sale}:oculto`; guardar(k, !datos[k]); if (datos[k] && datos.fijo === d.sale) guardar("fijo", ""); pintar(false); }
+  else if (d.fijo) { guardar("fijo", datos.fijo === d.fijo ? "" : d.fijo); if (datos.fijo) guardar(`c:${d.fijo}:oculto`, ""); pintar(false); }
+  else if ("chibi" in d) {
+    const r = recados(deHoy());
+    $("#recado").textContent = r[++turno % r.length];
+    b.classList.remove("salta"); void b.offsetWidth; b.classList.add("salta");
   }
   else if ("ayer" in d) traerAyer();
   else if ("copia" in d) copiar();

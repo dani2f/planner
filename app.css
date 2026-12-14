@@ -35,6 +35,22 @@ h3{font-size:16px;font-weight:500;margin-bottom:2px}
 .tira button[aria-current]{background:var(--rubor);color:var(--rosa-hondo)}
 .tira button[aria-current] b{color:var(--rosa-hondo);font-weight:500}
 
+.chibi{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin-top:16px}
+.chibi img{width:92px;height:107px;object-fit:contain;flex:none}
+.coleccion{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+.carta{background:var(--rubor);border-radius:14px;padding:12px 8px;text-align:center}
+.carta img{width:100%;height:110px;object-fit:contain}
+.carta .ficha{margin-top:6px;background:var(--papel)}
+.carta .ficha[aria-pressed=true]{background:var(--rosa-hondo)}
+.cerrada{background:transparent;border:1px dashed var(--rosa);display:flex;flex-direction:column;justify-content:center;min-height:190px;color:var(--gris);font-size:14px}
+.cerrada span{font:400 64px Italiana,serif;color:var(--rosa)}
+.globo{position:relative;flex:1;background:var(--rubor);border-radius:18px;padding:12px 16px 8px;font:var(--mano);overflow-wrap:anywhere}
+.globo::before{content:"";position:absolute;left:-8px;top:50%;margin-top:-8px;border:8px solid transparent;border-left:0;border-right-color:var(--rubor)}
+.globo small{display:block;text-align:right;font:300 13px Jost,sans-serif;color:var(--rosa-hondo)}
+.chibi.salta img{animation:salto .45s ease-out}
+@keyframes salto{40%{transform:translateY(-10px)}}
+@media (prefers-reduced-motion:reduce){.chibi.salta img{animation:none}}
+
 /* la cinta marcapáginas: vuelve a hoy */
 #cinta{position:fixed;top:0;right:max(22px,calc(50% - 248px));z-index:4;width:40px;
   height:calc(var(--arriba) + 82px);padding-top:calc(var(--arriba) + 24px);

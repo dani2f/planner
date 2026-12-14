@@ -1,0 +1,271 @@
+"use strict";
+const CLAVE = "planner";
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const DIAS = ["lunes","martes","miércoles","jueves","viernes","sábado","domingo"];
+
+let datos = {};
+try { datos = JSON.parse(localStorage.getItem(CLAVE)) || {}; } catch { datos = {}; }
+
+const $ = s => document.querySelector(s);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dos = n => String(n).padStart(2, "0");
+const iso = d => `${d.getFullYear()}-${dos(d.getMonth()+1)}-${dos(d.getDate())}`;
+const mas = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12);
+const diaSemana = d => (d.getDay() + 6) % 7;
+const lunes = d => mas(d, -diaSemana(d));
+const hoy = () => mas(new Date(), 0);
+
+let fecha = hoy();
+let pestana = "dia";
+
+function guardar(k, v) {
+  if (v === "" || v === false || v == null) delete datos[k]; else datos[k] = v;
+  try { localStorage.setItem(CLAVE, JSON.stringify(datos)); }
+  catch { avisar("No se ha podido guardar: el móvil no deja escribir"); }
+}
+function avisar(t) {
+  const a = $("#aviso"); a.textContent = t; a.classList.add("ver");
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => a.classList.remove("ver"), 2200);
+}
+
+/* piezas */
+const linea = (k, extra = "") => `<input type="text" data-k="${k}" value="${esc(datos[k])}" autocomplete="off" enterkeyhint="done" ${extra}>`;
+const area = (k, extra = "") => `<textarea rows="1" data-k="${k}" ${extra}>${esc(datos[k])}</textarea>`;
+const campo = (k, titulo, pista = "") => `<div class="campo"><label for="${k}">${titulo}</label>${area(k, `id="${k}" placeholder="${pista}"`)}</div>`;
+const caja = (k, titulo, sub = "") => `<div class="caja"><h3><label for="${k}">${titulo}</label></h3>${sub ? `<p>${sub}</p>` : ""}${area(k, `id="${k}"`)}</div>`;
+const tarea = (k, etiqueta) => `<div class="fila"><input type="checkbox" class="marca" data-k="${k}:ok" ${datos[k+":ok"] ? "checked" : ""} aria-label="Hecho">${linea(k, `aria-label="${etiqueta}"`)}</div>`;
+
+/* cuántas filas enseñar: las mínimas, o hasta la última escrita más una libre */
+function filas(prefijo, min) {
+  let ult = -1;
+  for (const k in datos) if (k.startsWith(prefijo)) ult = Math.max(ult, parseInt(k.slice(prefijo.length), 10));
+  return Math.max(min, ult + 2);
+}
+const lista = (prefijo, min, etiqueta) => `<div id="l-${prefijo}">` +
+  Array.from({length: filas(prefijo, min)}, (_, i) => tarea(prefijo + i, etiqueta)).join("") +
+  `</div><button type="button" class="enlace" data-mas="${prefijo}" data-et="${etiqueta}">Añadir otra línea</button>`;
+
+/* cabeceras */
+const flechas = (dentro, que) => `<div class="paso"><button type="button" data-mover="-1" aria-label="${que} anterior">‹</button>${dentro}<button type="button" data-mover="1" aria-label="${que} siguiente">›</button></div>`;
+const flecha = (n, que) => `<button type="button" data-mover="${n}" aria-label="${que} ${n < 0 ? "anterior" : "siguiente"}">${n < 0 ? "‹" : "›"}</button>`;
+const titulo = (grande, pequeno, que) => `<div class="titulo"><div><h1>${grande}</h1><p>${pequeno}</p></div>${que ? `<div class="giro">${flecha(-1, que)}${flecha(1, que)}</div>` : ""}</div>`;
+
+function tira() {
+  const l = lunes(fecha);
+  return `<div class="tira">` + DIAS.map((n, i) => {
+    const d = mas(l, i);
+    return `<button type="button" data-ir="${iso(d)}" ${iso(d) === iso(fecha) ? 'aria-current="date"' : ""} aria-label="${n} ${d.getDate()}">${n.slice(0,2)}<b>${d.getDate()}</b></button>`;
+  }).join("") + `</div>`;
+}
+const rangoSemana = () => {
+  const a = lunes(fecha), b = mas(a, 6);
+  return a.getMonth() === b.getMonth()
+    ? `del ${a.getDate()} al ${b.getDate()} de ${MESES[b.getMonth()]}`
+    : `del ${a.getDate()} de ${MESES[a.getMonth()]} al ${b.getDate()} de ${MESES[b.getMonth()]}`;
+};
+
+const GOTA = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M12 2C8 10 3 15 3 21a9 9 0 0 0 18 0c0-6-5-11-9-19z"/></svg>`;
+
+const vistas = {
+  dia() {
+    const f = iso(fecha), p = `d:${f}:`;
+    const nombre = datos.nombre ? `, ${esc(datos.nombre)}` : "";
+    const saludo = f === iso(hoy()) ? `Hola${nombre}` : cap(MESES[fecha.getMonth()]) + " " + fecha.getFullYear();
+    const agua = +datos[p+"agua"] || 0;
+    const horas = Array.from({length: 15}, (_, i) => i + 7);
+    return [
+      `<div class="titulo"><span class="num">${fecha.getDate()}</span><div><h1>${cap(DIAS[diaSemana(fecha)])}</h1><p>${saludo}</p></div></div>` + flechas(tira(), "Día"),
+      campo(p+"gracias", "Hoy agradezco", "algo pequeño también vale") +
+      campo(p+"meta", "Mi objetivo del día", "si solo hago una cosa…") +
+      `<h2>Por hacer</h2>` + lista(p+"t", 5, "Tarea") +
+      `<button type="button" class="enlace" data-ayer style="margin-left:18px">Traer lo pendiente de ayer</button>` +
+      `<h2>Horario</h2>` + horas.map(h => `<div class="fila"><span class="hora">${h}:00</span>${linea(p+"h"+h, `aria-label="${h}:00"`)}</div>`).join("") +
+      `<h2>Cuidarme</h2>` + caja(p+"ejercicio", "Movimiento") + caja(p+"mimo", "Autocuidado") +
+      `<div class="campo"><label>Agua</label><div class="agua">` +
+      Array.from({length: 8}, (_, i) => `<button type="button" data-agua="${i+1}" aria-pressed="${i < agua}" aria-label="${i+1} vasos">${GOTA}</button>`).join("") +
+      `</div></div>` +
+      `<h2>Comidas</h2>` + campo(p+"desayuno", "Desayuno") + campo(p+"comida", "Comida") + campo(p+"cena", "Cena")
+    ];
+  },
+  semana() {
+    const l = lunes(fecha), w = `w:${iso(l)}:`;
+    const tipos = [["animo","Me digo bonito"],["capricho","Un capricho"],["gesto","Un gesto amable"],["ojo","Que no se olvide"],["mas","Y además"]];
+    return [
+      titulo("Mi semana", rangoSemana(), "Semana"),
+      DIAS.map((n, i) => {
+        const f = iso(mas(l, i));
+        return `<section class="dia-sem ${f === iso(hoy()) ? "es-hoy" : ""}"><button type="button" data-dia="${f}">${cap(n)} ${mas(l, i).getDate()}<small>ver día</small></button>` +
+          tipos.map(([c, t]) => `<div class="fila"><label for="d:${f}:${c}">${t}</label>${linea(`d:${f}:${c}`, `id="d:${f}:${c}"`)}</div>`).join("") + `</section>`;
+      }).join("") +
+      `<h2>Notas de la semana</h2>` + caja(w+"notas", "Lo que quiera apuntar")
+    ];
+  },
+  mes() {
+    const a = fecha.getFullYear(), m = fecha.getMonth(), p = `m:${a}-${dos(m+1)}:`;
+    const primero = new Date(a, m, 1, 12), total = new Date(a, m+1, 0).getDate();
+    const conAlgo = new Set(Object.keys(datos).filter(k => k.startsWith("d:")).map(k => k.slice(2, 12)));
+    let cal = DIAS.map(n => `<span>${n === "miércoles" ? "X" : n[0].toUpperCase()}</span>`).join("") + `<span></span>`.repeat(diaSemana(primero));
+    for (let d = 1; d <= total; d++) {
+      const f = iso(new Date(a, m, d, 12));
+      cal += `<button type="button" data-dia="${f}" class="${f === iso(hoy()) ? "es-hoy" : ""} ${conAlgo.has(f) ? "con" : ""}">${d}</button>`;
+    }
+    const temas = ["amigas","familia","amor","ánimo","salud","trabajo","alimentación","ocio","deporte","dinero","espiritualidad"];
+    const niveles = [["autocuidado","Autocuidado"],["animo","Ánimo"],["dieta","Alimentación"],["forma","Forma física"],["estres","Estrés (10 = muy tranquila)"],["productividad","Productividad"],["equilibrio","Equilibrio de vida"]];
+    return [
+      titulo(cap(MESES[m]), a, "Mes"),
+      `<div class="cal">${cal}</div>` +
+      `<h2>Intenciones del mes</h2>` +
+      caja(p+"bienestar", "Bienestar", "alimentación, deporte, ánimo") +
+      caja(p+"trabajo", "Trabajo", "estudios, carrera") +
+      caja(p+"relaciones", "Relaciones", "amigas, familia, pareja") +
+      caja(p+"ocio", "Ocio", "planes, viajes, aficiones") +
+      caja(p+"dinero", "Finanzas", "presupuesto, ahorro") +
+      caja(p+"alma", "Espiritualidad", "creencias, reflexión") +
+      `<h2>Metas personales</h2>` + lista(p+"mp", 4, "Meta personal") +
+      `<h2>Metas de trabajo</h2>` + lista(p+"mt", 4, "Meta de trabajo") +
+      `<h2>Notas</h2>` + caja(p+"notas", "Del mes") +
+      `<h2>Repaso del mes</h2>` +
+      campo(p+"logroP", "Mi mayor logro personal") + campo(p+"logroT", "Mi mayor logro en el trabajo") +
+      campo(p+"prodSi", "Rendí más cuando…") + campo(p+"prodNo", "Rendí menos cuando…") +
+      campo(p+"animoSi", "Mejor me sentí cuando…") + campo(p+"animoNo", "Peor me sentí cuando…") +
+      campo(p+"reto", "Lo más difícil del mes y qué haré distinto") +
+      `<h2>¿Cómo me siento?</h2><div class="escala"><span>1, hay que mejorar</span><span>10, no cambies nada</span></div>` +
+      niveles.map(([c, t]) => {
+        const v = +datos[p+"n:"+c] || 0;
+        return `<div class="nivel"><span>${t}</span><div>` + Array.from({length: 10}, (_, i) =>
+          `<button type="button" data-nivel="${p}n:${c}" data-v="${i+1}" class="${i+1 < v ? "lleno" : ""}" aria-pressed="${i+1 === v}" aria-label="${t}: ${i+1}">${i+1}</button>`).join("") + `</div></div>`;
+      }).join("") +
+      `<h2>El mes que viene me centro en</h2><div class="fichas">` +
+      temas.map(t => `<button type="button" class="ficha" data-ficha="${p}f:${t}" aria-pressed="${!!datos[p+"f:"+t]}">${t}</button>`).join("") + `</div>`
+    ];
+  },
+  anio() {
+    const a = fecha.getFullYear();
+    return [
+      titulo(String(a), "el año de un vistazo", "Año"),
+      MESES.map((n, m) => `<section class="mes-anio" id="mes-${m}"><h3>${cap(n)}</h3><div class="guia"><span>día</span><span>plan</span></div>` +
+        Array.from({length: filas(`y:${a}-${m}:`, 4)}, (_, i) => {
+          const k = `y:${a}-${m}:${i}`;
+          return `<div class="fila">${linea(k+":dia", 'inputmode="numeric" maxlength="5" aria-label="Día"')}${linea(k, 'aria-label="Plan o fecha especial"')}</div>`;
+        }).join("") + `</section>`).join("")
+    ];
+  },
+  yo() {
+    const instalada = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    return [
+      titulo("Mi rincón", "tus cosas se quedan en este móvil"),
+      campo("nombre", "¿Cómo te llamas?", "para saludarte") +
+      (instalada ? "" : `<h2>Ponla en tu pantalla de inicio</h2><ol class="pasos"><li>Abre esta página en Safari.</li><li>Toca el botón de compartir.</li><li>Elige «Añadir a pantalla de inicio».</li></ol><p class="nota">Hazlo antes de empezar a escribir: la app instalada guarda sus datos aparte de Safari.</p>`) +
+      `<h2>Copia de seguridad</h2><p class="nota">Si borras la app o cambias de móvil, se pierde lo escrito. Guarda una copia de vez en cuando, por ejemplo en Archivos o iCloud.</p>` +
+      `<button type="button" class="boton" data-copia>Guardar copia</button>` +
+      `<label class="boton suave" style="text-align:center;cursor:pointer">Recuperar una copia<input type="file" id="recuperar" accept=".json,application/json" hidden></label>`
+    ];
+  }
+};
+
+function crecer(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+function pintar(arriba = true) {
+  const y = scrollY;
+  const [cab, cuerpo] = vistas[pestana]();
+  $("#cabecera").innerHTML = cab;
+  $("#vista").innerHTML = cuerpo;
+  document.querySelectorAll("#menu button").forEach(b => b.toggleAttribute("aria-current", b.dataset.tab === pestana));
+  $("#cinta").hidden = pestana === "yo" || iso(fecha) === iso(hoy());
+  document.querySelectorAll("textarea").forEach(crecer);
+  scrollTo(0, arriba ? 0 : y);
+}
+
+function mover(n) {
+  if (pestana === "dia") fecha = mas(fecha, n);
+  else if (pestana === "semana") fecha = mas(fecha, 7 * n);
+  else if (pestana === "mes") fecha = new Date(fecha.getFullYear(), fecha.getMonth() + n, 1, 12);
+  else fecha = new Date(fecha.getFullYear() + n, fecha.getMonth(), 1, 12);
+  pintar();
+}
+const deIso = s => { const [a, m, d] = s.split("-").map(Number); return new Date(a, m-1, d, 12); };
+
+function traerAyer() {
+  const de = `d:${iso(mas(fecha, -1))}:t`, a = `d:${iso(fecha)}:t`;
+  const ya = new Set(), pendientes = [];
+  for (let i = 0; i < filas(a, 0); i++) if (datos[a+i]) ya.add(datos[a+i]);
+  for (let i = 0; i < filas(de, 0); i++) if (datos[de+i] && !datos[de+i+":ok"] && !ya.has(datos[de+i])) pendientes.push(datos[de+i]);
+  let i = 0;
+  for (const t of pendientes) { while (datos[a+i]) i++; guardar(a+i+":ok", false); guardar(a+i, t); }
+  pintar(false);
+  avisar(pendientes.length ? `${pendientes.length === 1 ? "1 tarea traída" : pendientes.length + " tareas traídas"}` : "No hay nada pendiente de ayer");
+}
+
+async function copiar() {
+  const archivo = new File([JSON.stringify(datos)], `planner-${iso(hoy())}.json`, {type: "application/json"});
+  if (navigator.canShare?.({files: [archivo]})) {
+    try { await navigator.share({files: [archivo]}); } catch { /* cerró el menú */ }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(archivo); a.download = archivo.name; a.click();
+  URL.revokeObjectURL(a.href);
+  avisar("Copia guardada");
+}
+
+async function recuperar(archivo) {
+  let copia;
+  try { copia = JSON.parse(await archivo.text()); } catch { copia = null; }
+  const vale = copia && typeof copia === "object" && !Array.isArray(copia) &&
+    Object.keys(copia).every(k => k === "nombre" || /^[dwmy]:[^"<>]+$/.test(k));
+  if (!vale) return avisar("Ese archivo no es una copia del planner");
+  if (!confirm("La copia sustituirá lo que hay ahora en el planner. ¿Seguir?")) return;
+  datos = copia;
+  localStorage.setItem(CLAVE, JSON.stringify(datos));
+  pintar(); avisar("Copia recuperada");
+}
+
+document.addEventListener("input", e => {
+  const t = e.target, k = t.dataset.k;
+  if (!k) return;
+  guardar(k, t.type === "checkbox" ? t.checked : t.value);
+  if (t.tagName === "TEXTAREA") crecer(t);
+});
+document.addEventListener("change", e => { if (e.target.id === "recuperar" && e.target.files[0]) recuperar(e.target.files[0]); });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[type=text]")) e.target.blur(); });
+/* con el teclado abierto, el menú estorba */
+document.addEventListener("focusin", e => document.body.classList.toggle("escribiendo", e.target.matches("input[type=text],textarea")));
+document.addEventListener("focusout", () => setTimeout(() => {
+  if (!document.activeElement?.matches("input[type=text],textarea")) document.body.classList.remove("escribiendo");
+}, 100));
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tab) { pestana = d.tab; pintar(); if (pestana === "anio" && fecha.getMonth()) $("#mes-" + fecha.getMonth()).scrollIntoView(); }
+  else if (b.id === "cinta") { fecha = hoy(); pintar(); }
+  else if (d.mover) mover(+d.mover);
+  else if (d.ir) { fecha = deIso(d.ir); pintar(false); }
+  else if (d.dia) { fecha = deIso(d.dia); pestana = "dia"; pintar(); }
+  else if (d.agua) {
+    const k = `d:${iso(fecha)}:agua`;
+    guardar(k, +datos[k] === +d.agua ? +d.agua - 1 || "" : +d.agua); pintar(false);
+  }
+  else if (d.nivel) { guardar(d.nivel, +datos[d.nivel] === +d.v ? "" : +d.v); pintar(false); }
+  else if (d.ficha) { guardar(d.ficha, !datos[d.ficha]); b.setAttribute("aria-pressed", !!datos[d.ficha]); }
+  else if (d.mas) {
+    const caja = document.getElementById("l-" + d.mas);
+    caja.insertAdjacentHTML("beforeend", tarea(d.mas + caja.children.length, d.et));
+    caja.lastElementChild.querySelector("input[type=text]").focus();
+  }
+  else if ("ayer" in d) traerAyer();
+  else if ("copia" in d) copiar();
+});
+
+/* si la app se queda abierta de un día para otro, pasar al día nuevo */
+let ultimoHoy = iso(hoy());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || iso(hoy()) === ultimoHoy) return;
+  if (iso(fecha) === ultimoHoy) fecha = hoy();
+  ultimoHoy = iso(hoy()); pintar();
+});
+
+pintar();
+navigator.storage?.persist?.();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

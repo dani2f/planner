@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi planner</title>
+<meta name="theme-color" content="#FFF8F9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Planner">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="cabecera"></header>
+<main id="vista"></main>
+<button id="cinta" type="button" hidden>hoy</button>
+<nav id="menu" aria-label="Secciones">
+  <button type="button" data-tab="dia">Día</button>
+  <button type="button" data-tab="semana">Semana</button>
+  <button type="button" data-tab="mes">Mes</button>
+  <button type="button" data-tab="anio">Año</button>
+  <button type="button" data-tab="yo">Yo</button>
+</nav>
+<div id="aviso" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
